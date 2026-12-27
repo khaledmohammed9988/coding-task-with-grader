@@ -1,0 +1,42 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m unittest discover -s tests -v
+      - name: The table in the README
+        run: python -m grader.audit
+      - name: The second correct solution on 10,000 random accounts
+        run: python -m grader solutions/day_by_day.py --seeds 50
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      # Each run sees one folder of submissions and nothing else of the repository.
+      GRADE: docker run --rm --network none -v ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t coding-task-grader .
+      - name: A correct solution passes
+        run: $GRADE/solutions:/submission:ro coding-task-grader /submission/day_by_day.py
+      - name: A wrong solution fails with exit code 1
+        run: |
+          code=0
+          $GRADE/solutions:/submission:ro coding-task-grader /submission/wrong/half_to_even.py || code=$?
+          test "$code" -eq 1
+      - name: A submission can't open the grader's files
+        run: |
+          code=0
+          $GRADE/tests:/submission:ro coding-task-grader /submission/opens_the_grader.py > report.json || code=$?
+          test "$code" -eq 1
+          grep PermissionError report.json
